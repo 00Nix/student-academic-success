@@ -46,7 +46,7 @@ GOOGLE_API_KEY=your_api_key_here
 # OPENAI_API_KEY=your_api_key_here
 ```
 
-## 4. Launcg the Streamlit Application
+## 4. Launch the Streamlit Application
 ```bash
 streamlit run src/app.py
 ```
