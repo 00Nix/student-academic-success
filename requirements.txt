@@ -1,0 +1,14 @@
+pandas
+numpy
+ucimlrepo
+scipy
+scikit-learn
+matplotlib
+seaborn
+plotly
+streamlit
+langchain
+langchain-core
+langchain-google-genai
+langgraph
+python-dotenv
