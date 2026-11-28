@@ -3,7 +3,7 @@ from datetime import datetime
 from pathlib import Path
 from dotenv import load_dotenv
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.prompts import PromptTemplate
+from langchain_core.prompts import ChatPromptTemplate
 
 load_dotenv()
 
@@ -12,7 +12,7 @@ LOG_PATH = Path(__file__).parent.parent / "data" / "ai_interaction_log.json"
 TASK_INSTRUCTIONS = {
     "Code Generation": (
         "You are a Python data science engineer. Write clean, reproducible code "
-        "code using the exact column names provided in the context. Explain any assumptions briefly."
+        "using the exact column names provided in the context. Explain any assumptions briefly."
     ),
     "Visualization": (
         "You are a data visualization specialist. Recommend the most appropriate chart type and "
@@ -55,3 +55,11 @@ def ask_gemini(task_type: str, data_context: str, user_prompt: str) -> str:
     })
     LOG_PATH.write_text(json.dumps(history, indent=2), encoding="utf-8")
     return response
+
+if __name__ == "__main__":
+    print("Tasks: Code Generation, Visualization, Statistical Interpretation, Result Explanation")
+    task = input("Enter task type: ").strip()
+    context = input("Enter dataset/results context: ").strip()
+    question = input("Enter your prompt: ").strip()
+    print("\nAI Response:\n")
+    print(ask_gemini(task, context, question))
