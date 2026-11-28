@@ -38,10 +38,14 @@ def ask_gemini(task_type: str, data_context: str, user_prompt: str) -> str:
     ])
 
     chain = prompt | llm
-    response = chain.invoke({
+    raw_content = chain.invoke({
         "data_context": data_context,
         "user_prompt": user_prompt,
     }).content
+    
+    if isinstance(raw_content, list):
+        response = "".join(block["text"] for block in raw_content 
+                           if isinstance(block, dict) and block.get("type") == "text")
 
     # Log every call automatically for your final report
     LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
