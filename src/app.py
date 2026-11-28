@@ -84,9 +84,9 @@ def main() -> None:
     with tab1:
         st.header("Dataset Overview and Data Quality")
 
-        n_rows, n_cols = df.shape[0]
+        n_rows, n_cols = df.shape
         missing_values = int(df.isna().sum().sum())
-        duplicate_values = int(df.duplicated().sum())
+        duplicate_rows = int(df.duplicated().sum())
 
         col1, col2, col3, col4 = st.columns(4)
         col1.metric("Rows", f"{n_rows:,}")
@@ -113,7 +113,7 @@ def main() -> None:
     with tab2:
         st.header("Exploratory Data Analysis (EDA)")
         
-        st.subhead("1. Descriptive Statistics")
+        st.subheader("1. Descriptive Statistics")
         desc_df = df[NUMERIC_COLS].describe().T.round(2)
         st.dataframe(desc_df, use_container_width=True)
         st.caption(
@@ -122,7 +122,7 @@ def main() -> None:
         )  
         st.subheader("2. Feature Summary by Student Outcome")
         grouped_df = (
-            df.goupedby("Target")[NUMERIC_COLS]
+            df.groupby("Target")[NUMERIC_COLS]
             .agg(["mean", "median", "std"])
             .reindex(OUTCOME_ORDER)
             .round(2)
