@@ -6,6 +6,10 @@ import matplotlib.pyplot as plt
 import os
 import numpy as np
 from scipy import stats
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import (accuracy_score, confusion_matrix, f1_score, precision_score, recall_score, )
+from sklearn.model_selection import train_test_split
+from sklearn.tree import DecisionTreeClassifier
 
 st.set_page_config(page_title="Student Dropout & Academic Success", layout="wide")
 os.makedirs("figures", exist_ok=True)  # Ensure figures directory exists
@@ -70,7 +74,7 @@ def compute_iqr_outlier_table(df: pd.DataFrame, columns: list[str]) -> pd.DataFr
 
     return pd.DataFrame(rows)
 
-
+# TAB 3
 def render_tab3(df: pd.DataFrame) -> None:
     st.header("Statistical Analysis & Hypothesis Testing")
     os.makedirs("figures", exist_ok=True)
@@ -332,17 +336,252 @@ def render_tab3(df: pd.DataFrame) -> None:
         f"for `Age at enrollment` and `Admission grade` reflect skewness and potential non-linear or zero-inflated patterns "
         f"in student grade distributions."
     )
+    
+# TAB 4
+def render_tab4(df: pd.DataFrame) -> None:
+    """Render Tab 4: Machine Learning Results in the Streamlit app."""
+    st.header("Machine Learning Results: Student Outcome Prediction")
+    st.markdown(
+        "Comparing a baseline **Decision Tree** against a class-balanced "
+        "**Random Forest** on an 80/20 stratified train-test split (`Target`)."
+    )
 
+    if "Target" not in df.columns:
+        st.error("Expected column `'Target'` was not found in the dataset.")
+        return
+
+    figures_dir = Path("figures")
+    figures_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Stratified 80/20 Train-Test Split
+    X = df.drop(columns=["Target"])
+    y = df["Target"]
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X,
+        y,
+        test_size=0.20,
+        stratify=y,
+        random_state=42,
+    )
+
+    st.info(
+        f"**Dataset Split Summary:** {len(X_train):,} training samples (80%) | "
+        f"{len(X_test):,} test samples (20%) | {X.shape[1]} features."
+    )
+
+    # 2. Train Baseline & Advanced Models
+    with st.spinner("Training Decision Tree and Random Forest models..."):
+        dt_model = DecisionTreeClassifier(max_depth=8, random_state=42)
+        dt_model.fit(X_train, y_train)
+        dt_preds = dt_model.predict(X_test)
+
+        rf_model = RandomForestClassifier(
+            n_estimators=200,
+            max_depth=15,
+            class_weight="balanced",
+            random_state=42,
+            n_jobs=-1,
+        )
+        rf_model.fit(X_train, y_train)
+        rf_preds = rf_model.predict(X_test)
+
+    # 3. Evaluation Comparison Table
+    def _compute_metrics(y_true: pd.Series, y_pred) -> dict[str, float]:
+        return {
+            "Accuracy": accuracy_score(y_true, y_pred),
+            "Macro F1": f1_score(y_true, y_pred, average="macro", zero_division=0),
+            "Macro Precision": precision_score(
+                y_true, y_pred, average="macro", zero_division=0
+            ),
+            "Macro Recall": recall_score(
+                y_true, y_pred, average="macro", zero_division=0
+            ),
+        }
+
+    dt_metrics = _compute_metrics(y_test, dt_preds)
+    rf_metrics = _compute_metrics(y_test, rf_preds)
+
+    comparison_df = pd.DataFrame(
+        [
+            {"Model": "Decision Tree (Baseline, max_depth=8)", **dt_metrics},
+            {
+                "Model": "Random Forest (200 trees, max_depth=15, balanced)",
+                **rf_metrics,
+            },
+        ]
+    ).set_index("Model")
+
+    st.subheader("1. Model Performance Comparison (Test Set)")
+    st.dataframe(
+        comparison_df.style.format("{:.4f}").highlight_max(
+            axis=0, color="#d4edda"
+        ),
+        use_container_width=True,
+    )
+    st.caption(
+        "Table 1: Holdout test-set comparison between the baseline Decision Tree and "
+        "class-balanced Random Forest. Green cells indicate the highest score per metric."
+    )
+
+    f1_delta = rf_metrics["Macro F1"] - dt_metrics["Macro F1"]
+    acc_delta = rf_metrics["Accuracy"] - dt_metrics["Accuracy"]
+    st.markdown(
+        f"**Interpretation:** The Random Forest improves test Accuracy by "
+        f"**{acc_delta:+.2%}** (to **{rf_metrics['Accuracy']:.2%}**) and Macro F1 by "
+        f"**{f1_delta:+.2%}** (to **{rf_metrics['Macro F1']:.2%}**) over the single "
+        "Decision Tree. Because Macro F1 weights `Dropout`, `Enrolled`, and `Graduate` "
+        "equally regardless of class frequency, the ensemble's variance reduction and "
+        "`class_weight='balanced'` setting provide stronger generalization across "
+        "minority outcomes."
+    )
+
+    st.divider()
+
+    # 4. Random Forest Confusion Matrix Heatmap
+    st.subheader("2. Random Forest Confusion Matrix")
+
+    expected_classes = ["Dropout", "Enrolled", "Graduate"]
+    present_classes = set(y.unique())
+    class_labels = (
+        expected_classes
+        if set(expected_classes).issubset(present_classes)
+        else sorted(present_classes)
+    )
+
+    cm = confusion_matrix(y_test, rf_preds, labels=class_labels)
+    cm_df = pd.DataFrame(cm, index=class_labels, columns=class_labels)
+
+    fig_cm, ax_cm = plt.subplots(figsize=(7, 5.5))
+    sns.heatmap(
+        cm_df,
+        annot=True,
+        fmt="d",
+        cmap="Blues",
+        cbar_kws={"label": "Number of Students"},
+        linewidths=0.5,
+        linecolor="white",
+        ax=ax_cm,
+    )
+    ax_cm.set_title(
+        "Random Forest Confusion Matrix (Holdout Test Set)",
+        fontsize=13,
+        fontweight="bold",
+        pad=12,
+    )
+    ax_cm.set_xlabel("Predicted Class", fontsize=11, fontweight="bold")
+    ax_cm.set_ylabel("Actual Class", fontsize=11, fontweight="bold")
+    plt.tight_layout()
+
+    cm_path = figures_dir / "rf_confusion_matrix.png"
+    fig_cm.savefig(cm_path, dpi=300, bbox_inches="tight")
+    st.pyplot(fig_cm)
+    plt.close(fig_cm)
+
+    st.caption(
+        f"Figure 1: Random Forest confusion matrix on the 20% stratified test set "
+        f"(n = {len(y_test)}). Saved at 300 DPI to `{cm_path.as_posix()}`."
+    )
+
+    per_class_recall = {
+        label: (cm[i, i] / cm[i].sum() if cm[i].sum() > 0 else 0.0)
+        for i, label in enumerate(class_labels)
+    }
+    lowest_recall_class = min(per_class_recall, key=per_class_recall.get)
+    highest_recall_class = max(per_class_recall, key=per_class_recall.get)
+
+    st.markdown(
+        f"**Interpretation:** Diagonal cells show correctly classified students. "
+        f"The Random Forest achieves its highest recall on **{highest_recall_class}** "
+        f"(**{per_class_recall[highest_recall_class]:.1%}**) and its lowest recall on "
+        f"**{lowest_recall_class}** (**{per_class_recall[lowest_recall_class]:.1%}**). "
+        "Off-diagonal errors are typically concentrated around the intermediate "
+        "`Enrolled` class, whose academic and financial profiles overlap with both "
+        "`Dropout` and `Graduate` students prior to program completion."
+    )
+
+    st.divider()
+
+    # 5. Top 10 Random Forest Feature Importances
+    st.subheader("3. Top 10 Random Forest Feature Importances")
+
+    importances_df = (
+        pd.DataFrame(
+            {
+                "Feature": X.columns,
+                "Importance": rf_model.feature_importances_,
+            }
+        )
+        .sort_values("Importance", ascending=False)
+        .head(10)
+        .reset_index(drop=True)
+    )
+
+    fig_imp, ax_imp = plt.subplots(figsize=(9, 5.5))
+    sns.barplot(
+        data=importances_df,
+        x="Importance",
+        y="Feature",
+        palette="viridis",
+        hue="Feature",
+        legend=False,
+        ax=ax_imp,
+    )
+    ax_imp.set_title(
+        "Top 10 Most Important Features — Random Forest",
+        fontsize=13,
+        fontweight="bold",
+        pad=12,
+    )
+    ax_imp.set_xlabel(
+        "Mean Decrease in Impurity (Gini Importance)",
+        fontsize=11,
+        fontweight="bold",
+    )
+    ax_imp.set_ylabel("Feature", fontsize=11, fontweight="bold")
+    ax_imp.grid(axis="x", linestyle="--", alpha=0.4)
+
+    for container in ax_imp.containers:
+        ax_imp.bar_label(container, fmt="%.3f", padding=4, fontsize=9)
+    ax_imp.set_xlim(0, importances_df["Importance"].max() * 1.15)
+    plt.tight_layout()
+
+    imp_path = figures_dir / "rf_top10_feature_importances.png"
+    fig_imp.savefig(imp_path, dpi=300, bbox_inches="tight")
+    st.pyplot(fig_imp)
+    plt.close(fig_imp)
+
+    st.caption(
+        f"Figure 2: Top 10 predictive features ranked by Random Forest Gini "
+        f"importance. Saved at 300 DPI to `{imp_path.as_posix()}`."
+    )
+
+    top_3 = importances_df.head(3)
+    top_3_text = ", ".join(
+        f"**{row.Feature}** ({row.Importance:.3f})"
+        for row in top_3.itertuples(index=False)
+    )
+    top_10_share = importances_df["Importance"].sum()
+
+    st.markdown(
+        f"**Interpretation:** The top 10 features collectively account for "
+        f"**{top_10_share:.1%}** of the Random Forest's total split importance. "
+        f"The three strongest drivers are {top_3_text}. Early academic performance "
+        "indicators (such as curricular units approved and grades) alongside "
+        "tuition/fee status typically dominate predictions, highlighting actionable "
+        "early-warning signals for student retention interventions."
+    )
 
 def main() -> None:
     st.title("Predicting Student Dropout and Academic Success")
     df = load_data(DATA_PATH)
 
-    tab1, tab2, tab3 = st.tabs(
+    tab1, tab2, tab3, tab4 = st.tabs(
         [
             "Tab 1: Dataset Overview and Cleaning",
             "Tab 2: Exploratory Data Analysis",
             "Tab 3: Stastical Analysis & Hypothesis Testing",
+            "Tab 4: Machine Learning Results",
         ]
     )
 
@@ -376,6 +615,7 @@ def main() -> None:
         outlier_df = compute_iqr_outlier_table(df, OUTLIER_COLS)
         st.dataframe(outlier_df, use_container_width=True, hide_index=True)
 
+    # TAB 2
     with tab2:
         st.header("Exploratory Data Analysis (EDA)")
 
@@ -516,6 +756,9 @@ def main() -> None:
 
     with tab3:
         render_tab3(df)
+        
+    with tab4:
+        render_tab4(df)
 
 
 if __name__ == "__main__":
