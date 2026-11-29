@@ -10,6 +10,12 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (accuracy_score, confusion_matrix, f1_score, precision_score, recall_score, )
 from sklearn.model_selection import train_test_split
 from sklearn.tree import DecisionTreeClassifier
+import json
+
+try:
+    from ai_langchain import TASK_INSTRUCTIONS, ask_gemini
+except ImportError:
+    from src.ai_langchain import TASK_INSTRUCTIONS, ask_gemini
 
 st.set_page_config(page_title="Student Dropout & Academic Success", layout="wide")
 os.makedirs("figures", exist_ok=True)  # Ensure figures directory exists
@@ -626,17 +632,173 @@ def render_tab5(df: pd.DataFrame) -> None:
         """
     )
 
+def render_tab6(df: pd.DataFrame) -> None:
+    """Render Tab 6: AI-Assisted Analysis & Decision Log."""
+    st.header("AI-Assisted Analysis & Decision Log")
+
+    # ------------------------------------------------------------------
+    # 1. Interactive Live AI Assistant UI
+    # ------------------------------------------------------------------
+    st.subheader("1. Live AI Assistant (Gemini + LangChain)")
+
+    task_options = list(TASK_INSTRUCTIONS.keys())
+    if not task_options:
+        st.error("No task types found in TASK_INSTRUCTIONS.")
+        return
+
+    task_type = st.selectbox(
+        "Select Task Type",
+        options=task_options,
+        help="Task instruction template passed to Gemini.",
+    )
+    st.caption(f"Task instruction: {TASK_INSTRUCTIONS[task_type]}")
+
+    # Build auto-filled dataset context using exact 'Target' column name
+    columns_str = ", ".join(map(str, df.columns))
+    if "Target" in df.columns:
+        target_counts = df["Target"].value_counts(dropna=False).to_dict()
+        target_summary = ", ".join(f"{k}: {v}" for k, v in target_counts.items())
+    else:
+        target_summary = "Column 'Target' not found in DataFrame."
+
+    default_context = (
+        f"Rows: {len(df)}, Columns ({len(df.columns)}): [{columns_str}]\n"
+        f"Target value counts: {target_summary}"
+    )
+
+    data_context = st.text_area(
+        "Dataset Context (editable)",
+        value=default_context,
+        height=110,
+    )
+
+    user_prompt = st.text_area(
+        "Your Prompt",
+        placeholder="Ask Gemini to interpret results, suggest features, or review modeling choices...",
+        height=120,
+    )
+
+    if st.button("Ask Gemini", type="primary"):
+        if not user_prompt.strip():
+            st.warning("Please enter a prompt before submitting.")
+        else:
+            with st.spinner("Querying Gemini..."):
+                try:
+                    response = ask_gemini(
+                        task_type=task_type,
+                        data_context=data_context,
+                        user_prompt=user_prompt.strip(),
+                    )
+                    st.markdown("**Gemini Response:**")
+                    st.markdown(response)
+                except Exception as exc:
+                    st.error(f"Error calling ask_gemini: {exc}")
+
+    st.divider()
+
+    # ------------------------------------------------------------------
+    # 2. Structured AI Decision Log
+    # ------------------------------------------------------------------
+    st.subheader("2. AI Decision Log")
+
+    decision_log_df = pd.DataFrame(
+        [
+            {
+                "Stage": "Tab 1 - Data Loading & Schema Audit",
+                "Decision": "Modified",
+                "Justification": (
+                    "AI-suggested column mapping contained a column name typo; "
+                    "corrected manually to match the exact dataset schema."
+                ),
+            },
+            {
+                "Stage": "Tab 2 - Exploratory Data Analysis (EDA)",
+                "Decision": "Accepted",
+                "Justification": (
+                    "Accepted AI-recommended EDA chart layouts and distribution "
+                    "breakdowns by Target, as they accurately surfaced class patterns."
+                ),
+            },
+            {
+                "Stage": "Tab 3 - Statistical & Metric Documentation",
+                "Decision": "Modified",
+                "Justification": (
+                    "AI-generated Markdown formulas had broken LaTeX escape sequences; "
+                    "fixed escaping so equations render cleanly in Streamlit."
+                ),
+            },
+            {
+                "Stage": "Tab 4 - Predictive Modeling",
+                "Decision": "Accepted",
+                "Justification": (
+                    "Accepted AI recommendation to use a class-balanced Random Forest "
+                    "(class_weight='balanced') to mitigate Target class imbalance."
+                ),
+            },
+        ],
+        columns=["Stage", "Decision", "Justification"],
+    )
+
+    st.dataframe(decision_log_df, use_container_width=True, hide_index=True)
+
+    st.divider()
+
+    # ------------------------------------------------------------------
+    # 3. Expandable Past Interaction Log Viewer
+    # ------------------------------------------------------------------
+    st.subheader("3. Past AI Interaction History")
+
+    log_path = Path("data/ai_interaction_log.json")
+    if not log_path.exists():
+        # Fallback relative to src/app.py -> project_root/data/ai_interaction_log.json
+        alt_path = Path(__file__).resolve().parent.parent / "data" / "ai_interaction_log.json"
+        if alt_path.exists():
+            log_path = alt_path
+
+    with st.expander("View Logged AI Interactions (data/ai_interaction_log.json)", expanded=False):
+        if not log_path.exists():
+            st.info("No interaction log found yet at `data/ai_interaction_log.json`.")
+            return
+
+        raw_content = log_path.read_text(encoding="utf-8").strip()
+        if not raw_content:
+            st.info("The interaction log file exists but is currently empty.")
+            return
+
+        try:
+            logs = json.loads(raw_content)
+        except json.JSONDecodeError as exc:
+            st.error(f"Could not parse `data/ai_interaction_log.json`: {exc}")
+            return
+
+        if not isinstance(logs, list) or len(logs) == 0:
+            st.info("No interactions recorded in `data/ai_interaction_log.json`.")
+            return
+
+        st.caption(f"Showing {len(logs)} recorded interaction(s), newest first.")
+        for idx, entry in enumerate(reversed(logs), start=1):
+            timestamp = entry.get("timestamp", "N/A")
+            logged_task = entry.get("task_type", "N/A")
+            st.markdown(f"**#{idx} | {timestamp} | Task: `{logged_task}`**")
+            st.markdown("**Context:**")
+            st.code(str(entry.get("context", "")), language="text")
+            st.markdown(f"**Prompt:** {entry.get('prompt', '')}")
+            st.markdown("**Response:**")
+            st.markdown(str(entry.get("response", "")))
+            st.markdown("---")
+
 def main() -> None:
     st.title("Predicting Student Dropout and Academic Success")
     df = load_data(DATA_PATH)
 
-    tab1, tab2, tab3, tab4, tab5 = st.tabs(
+    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
         [
             "Tab 1: Dataset Overview and Cleaning",
             "Tab 2: Exploratory Data Analysis",
             "Tab 3: Stastical Analysis & Hypothesis Testing",
             "Tab 4: Machine Learning Results",
-            "Tab 5: Final Conclusion"
+            "Tab 5: Final Conclusion",
+            "Tab 6: AI Assisted Analaysis & Decision Log",
         ]
     )
 
@@ -818,7 +980,10 @@ def main() -> None:
     # TAB 5: final conclusions   
     with tab5:
         render_tab5(df)
-
+        
+    # TAB 6: ai assisted analysis and decision log
+    with tab6:
+        render_tab6(df)
 
 if __name__ == "__main__":
     main()
