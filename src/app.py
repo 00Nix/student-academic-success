@@ -571,17 +571,72 @@ def render_tab4(df: pd.DataFrame) -> None:
         "tuition/fee status typically dominate predictions, highlighting actionable "
         "early-warning signals for student retention interventions."
     )
+    
+def render_tab5(df: pd.DataFrame) -> None:
+    """Render Tab 5: Final Conclusions, Executive Summary, and Dataset Limitations."""
+    st.header("Final Conclusions")
+
+    # Quick dataset overview metrics derived directly from df
+    total_rows = len(df)
+    n_features = df.shape[1] - 1 if "Target" in df.columns else df.shape[1]
+
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("Total Students", f"{total_rows:,}")
+    col2.metric("Features", f"{n_features}")
+
+    if "Target" in df.columns and total_rows > 0:
+        target_pct = df["Target"].value_counts(normalize=True) * 100
+        col3.metric("Graduate Rate", f"{target_pct.get('Graduate', 0.0):.1f}%")
+        col4.metric("Dropout Rate", f"{target_pct.get('Dropout', 0.0):.1f}%")
+
+    # 1. Summary
+    st.subheader("Summary")
+    st.markdown(
+        """
+        - **Exploratory Data Analysis (EDA):** The dataset exhibits notable class imbalance across
+          the three `Target` outcomes (`Graduate`, `Enrolled`, and `Dropout`), with early academic
+          engagement and financial standing emerging as primary differentiators between retained
+          students and dropouts.
+        - **Hypothesis Testing & Correlations:**
+          - *Academic Performance (1st & 2nd Semester Grades):* Kruskal-Wallis testing and
+            Pearson/Spearman correlation analyses confirm statistically significant differences in
+            early semester grades across `Target` groups, with higher 1st- and 2nd-semester grades
+            strongly associated with graduation and lower grades linked to dropout risk.
+          - *Financial Status (`Tuition fees up to date`):* Chi-Square testing shows a
+            statistically significant dependency between `Tuition fees up to date` and `Target`,
+            indicating that students behind on tuition payments face substantially higher dropout
+            rates.
+        - **Machine Learning Modeling:** Across classification experiments, the class-balanced
+          Random Forest consistently outperforms the standalone Decision Tree. Ensembling multiple
+          trees reduces overfitting and variance, while balanced class weighting improves
+          recognition of underrepresented outcomes relative to a single Decision Tree.
+        """
+    )
+
+    # 2. Dataset Limitations
+    st.subheader("Key Dataset Limitations")
+    st.markdown(
+        """
+        - **Single Portuguese Institution:** All records come from one higher-education institution
+          in Portugal, so findings and model thresholds may not generalize directly to other
+          countries, institutional types, or grading systems.
+        - **Ambiguity of the `Enrolled` Class:** Students labeled `Enrolled` represent active
+          students whose final academic outcome is not yet resolved—they will eventually transition
+          into either `Graduate` or `Dropout`, creating natural feature overlap across classes.
+        """
+    )
 
 def main() -> None:
     st.title("Predicting Student Dropout and Academic Success")
     df = load_data(DATA_PATH)
 
-    tab1, tab2, tab3, tab4 = st.tabs(
+    tab1, tab2, tab3, tab4, tab5 = st.tabs(
         [
             "Tab 1: Dataset Overview and Cleaning",
             "Tab 2: Exploratory Data Analysis",
             "Tab 3: Stastical Analysis & Hypothesis Testing",
             "Tab 4: Machine Learning Results",
+            "Tab 5: Final Conclusion"
         ]
     )
 
@@ -759,6 +814,10 @@ def main() -> None:
         
     with tab4:
         render_tab4(df)
+     
+    # TAB 5: final conclusions   
+    with tab5:
+        render_tab5(df)
 
 
 if __name__ == "__main__":
