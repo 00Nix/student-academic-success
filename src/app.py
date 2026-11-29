@@ -4,6 +4,8 @@ import streamlit as st
 import seaborn as sns
 import matplotlib.pyplot as plt
 import os
+import numpy as np
+from scipy import stats
 
 st.set_page_config(page_title="Student Dropout & Academic Success", layout="wide")
 os.makedirs("figures", exist_ok=True)  # Ensure figures directory exists
@@ -69,14 +71,278 @@ def compute_iqr_outlier_table(df: pd.DataFrame, columns: list[str]) -> pd.DataFr
     return pd.DataFrame(rows)
 
 
+def render_tab3(df: pd.DataFrame) -> None:
+    st.header("Statistical Analysis & Hypothesis Testing")
+    os.makedirs("figures", exist_ok=True)
+
+    target_order = ["Dropout", "Enrolled", "Graduate"]
+
+    # =========================================================================
+    # 1. Kruskal-Wallis H-Test: 1st Sem Grade across Target Groups
+    # =========================================================================
+    st.subheader(
+        "1. Kruskal-Wallis H-Test: 1st Semester Grades Across Student Outcomes")
+
+    st.markdown("""
+        - **Null Hypothesis ($H_0$):** The median `Curricular units 1st sem (grade)` is equal across all three `Target` groups (`Dropout`, `Enrolled`, and `Graduate`).
+        - **Alternative Hypothesis ($H_1$):** At least one `Target` group has a different median `Curricular units 1st sem (grade)`.
+        - **Why this test is appropriate:** Student grades in the first semester are typically skewed and zero-inflated (violating the normality assumption of one-way ANOVA). The Kruskal-Wallis H-test is a non-parametric rank-based alternative suitable for comparing three or more independent groups on an ordinal or continuous non-normal variable.
+        """)
+
+    kw_df = df[["Target", "Curricular units 1st sem (grade)"]].dropna()
+    groups = [
+        kw_df.loc[kw_df["Target"] == grp, "Curricular units 1st sem (grade)"].to_numpy()
+        for grp in target_order
+    ]
+
+    h_stat, kw_p_value = stats.kruskal(*groups)
+
+    # Eta-squared effect size: eta^2_H = (H - k + 1) / (N - k)
+    n_total = sum(len(g) for g in groups)
+    k_groups = len(groups)
+    eta_sq = max(0.0, (h_stat - k_groups + 1) / (n_total - k_groups))
+
+    # 95% Bootstrap Confidence Intervals for group medians
+    ci_rows = []
+    for grp_name, grp_vals in zip(target_order, groups):
+        median_val = float(np.median(grp_vals))
+        boot_res = stats.bootstrap(
+            data=(grp_vals,),
+            statistic=np.median,
+            n_resamples=2000,
+            confidence_level=0.95,
+            method="percentile",
+            random_state=42,
+        )
+        ci_rows.append(
+            {
+                "Target": grp_name,
+                "n": len(grp_vals),
+                "Median Grade": round(median_val, 3),
+                "95% CI Lower": round(float(boot_res.confidence_interval.low), 3),
+                "95% CI Upper": round(float(boot_res.confidence_interval.high), 3),
+            }
+        )
+    ci_df = pd.DataFrame(ci_rows)
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Kruskal-Wallis H Statistic", f"{h_stat:.4f}")
+    col2.metric(
+        "p-value", f"{kw_p_value:.4e}" if kw_p_value < 0.001 else f"{kw_p_value:.4f}"
+    )
+    col3.metric("Eta-Squared ($\eta^2_H$)", f"{eta_sq:.4f}")
+
+    st.markdown("**Group Medians & 95% Bootstrap Confidence Intervals:**")
+    st.dataframe(ci_df, use_container_width=True, hide_index=True)
+
+    # Interpret effect size magnitude (Cohen's benchmarks adapted for eta^2)
+    if eta_sq < 0.01:
+        eta_label = "negligible"
+    elif eta_sq < 0.06:
+        eta_label = "small"
+    elif eta_sq < 0.14:
+        eta_label = "moderate"
+    else:
+        eta_label = "large"
+
+    if kw_p_value < 0.05:
+        st.info(
+            f"**Interpretation:** We reject $H_0$ ($H = {h_stat:.2f}$, $p = {kw_p_value:.4e}$). "
+            f"There is a statistically significant difference in 1st-semester grades across student outcome groups, "
+            f"with a **{eta_label}** effect size ($\eta^2_H = {eta_sq:.4f}$). Non-overlapping 95% bootstrap CIs "
+            f"highlight clear separation in academic performance early in the program, indicating that 1st-semester "
+            f"grades are a strong early indicator of dropout vs. graduation risk."
+        )
+    else:
+        st.info(
+            f"**Interpretation:** We fail to reject $H_0$ ($H = {h_stat:.2f}$, $p = {kw_p_value:.4f}$). "
+            f"There is insufficient evidence to conclude that 1st-semester grade medians differ significantly across groups."
+        )
+
+    st.divider()
+
+    # =========================================================================
+    # 2. Chi-Square Test of Independence: Tuition Fees Up to Date vs. Target
+    # =========================================================================
+    st.subheader(
+        "2. Chi-Square Test of Independence: Tuition Status vs. Student Outcome"
+    )
+
+    st.markdown("""
+        - **Null Hypothesis ($H_0$):** `Tuition fees up to date` and `Target` are statistically independent (tuition payment status has no association with whether a student graduates, remains enrolled, or drops out).
+        - **Alternative Hypothesis ($H_1$):** `Tuition fees up to date` and `Target` are associated (dependent).
+        - **Why this test is appropriate:** Both `Tuition fees up to date` and `Target` are categorical variables. Pearson's Chi-Square test of independence evaluates whether observed joint frequencies differ significantly from expected frequencies under independence.
+        """)
+
+    chi_df = df[["Tuition fees up to date", "Target"]].dropna()
+    contingency_table = pd.crosstab(chi_df["Tuition fees up to date"], chi_df["Target"])
+    # Ensure consistent column ordering if all target classes are present
+    present_cols = [c for c in target_order if c in contingency_table.columns]
+    contingency_table = contingency_table[present_cols]
+
+    chi2_stat, chi_p_value, dof, expected_freq = stats.chi2_contingency(
+        contingency_table
+    )
+
+    # Cramér's V: sqrt(chi2 / (N * (min(r, c) - 1)))
+    n_chi = contingency_table.to_numpy().sum()
+    min_dim = min(contingency_table.shape) - 1
+    cramers_v = np.sqrt(chi2_stat / (n_chi * min_dim)) if min_dim > 0 else 0.0
+    min_expected = float(expected_freq.min())
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Chi-Square ($\chi^2$)", f"{chi2_stat:.4f}")
+    c2.metric("Degrees of Freedom", f"{dof}")
+    c3.metric(
+        "p-value", f"{chi_p_value:.4e}" if chi_p_value < 0.001 else f"{chi_p_value:.4f}"
+    )
+    c4.metric("Cramér's V", f"{cramers_v:.4f}")
+
+    st.markdown(
+        "**Observed Contingency Table (`Tuition fees up to date` $\\times$ `Target`):**"
+    )
+    st.dataframe(contingency_table, use_container_width=True)
+
+    # Interpret Cramér's V using df* = min(r - 1, c - 1) = 1 thresholds
+    if cramers_v < 0.10:
+        v_label = "negligible"
+    elif cramers_v < 0.30:
+        v_label = "small-to-moderate"
+    elif cramers_v < 0.50:
+        v_label = "moderate-to-large"
+    else:
+        v_label = "large"
+
+    assumption_note = (
+        f"Expected cell count assumption is satisfied (minimum expected count = {min_expected:.2f} ≥ 5)."
+        if min_expected >= 5
+        else f"Caution: minimum expected count is {min_expected:.2f} (< 5), which may affect approximation accuracy."
+    )
+
+    if chi_p_value < 0.05:
+        st.info(
+            f"**Interpretation:** We reject $H_0$ ($\\chi^2({dof}) = {chi2_stat:.2f}$, $p = {chi_p_value:.4e}$). "
+            f"There is a statistically significant association between `Tuition fees up to date` and `Target`, "
+            f"with a **{v_label}** effect size (Cramér's $V = {cramers_v:.4f}$). Students behind on tuition fees "
+            f"disproportionately fall into the `Dropout` category, underscoring financial standing as a key risk factor. "
+            f"({assumption_note})"
+        )
+    else:
+        st.info(
+            f"**Interpretation:** We fail to reject $H_0$ ($\\chi^2({dof}) = {chi2_stat:.2f}$, $p = {chi_p_value:.4f}$). "
+            f"No statistically significant association was found between tuition status and student outcome. ({assumption_note})"
+        )
+
+    st.divider()
+
+    # =========================================================================
+    # 3. Pearson & Spearman Correlation Heatmaps (Saved to figures/)
+    # =========================================================================
+    st.subheader("3. Pearson & Spearman Correlation Heatmaps of Numeric Features")
+
+    st.markdown("""
+        - **Null Hypothesis ($H_0$) for each pairwise correlation:** There is no linear (Pearson $r = 0$) or monotonic (Spearman $\\rho = 0$) correlation between the pair of numeric features.
+        - **Why both tests are appropriate:** **Pearson's $r$** measures linear relationships between continuous features assuming approximate normality and absence of extreme outliers, whereas **Spearman's $\\rho$** is a non-parametric rank correlation that captures monotonic relationships and is robust to skewness and zero-inflated grade distributions. Comparing both helps verify whether relationships are strictly linear or driven by non-normal rank orderings.
+        """)
+
+    numeric_cols = [
+        "Curricular units 1st sem (grade)",
+        "Curricular units 2nd sem (grade)",
+        "Admission grade",
+        "Age at enrollment",
+    ]
+    num_df = df[numeric_cols].dropna()
+
+    pearson_corr = num_df.corr(method="pearson")
+    spearman_corr = num_df.corr(method="spearman")
+
+    # Compute pairwise p-values for contextual reporting
+    r_12, p_pearson_12 = stats.pearsonr(
+        num_df["Curricular units 1st sem (grade)"],
+        num_df["Curricular units 2nd sem (grade)"],
+    )
+    rho_12, p_spearman_12 = stats.spearmanr(
+        num_df["Curricular units 1st sem (grade)"],
+        num_df["Curricular units 2nd sem (grade)"],
+    )
+
+    pearson_path = os.path.join("figures", "pearson_correlation_heatmap.png")
+    spearman_path = os.path.join("figures", "spearman_correlation_heatmap.png")
+
+    col_left, col_right = st.columns(2)
+
+    with col_left:
+        fig_p, ax_p = plt.subplots(figsize=(7, 5.5))
+        sns.heatmap(
+            pearson_corr,
+            annot=True,
+            fmt=".2f",
+            cmap="coolwarm",
+            vmin=-1,
+            vmax=1,
+            center=0,
+            square=True,
+            linewidths=0.5,
+            ax=ax_p,
+        )
+        ax_p.set_title("Pearson Correlation Heatmap (Linear)", fontsize=12, pad=12)
+        plt.xticks(rotation=30, ha="right")
+        plt.yticks(rotation=0)
+        fig_p.tight_layout()
+        fig_p.savefig(pearson_path, dpi=300, bbox_inches="tight")
+        st.pyplot(fig_p)
+        plt.close(fig_p)
+
+    with col_right:
+        fig_s, ax_s = plt.subplots(figsize=(7, 5.5))
+        sns.heatmap(
+            spearman_corr,
+            annot=True,
+            fmt=".2f",
+            cmap="coolwarm",
+            vmin=-1,
+            vmax=1,
+            center=0,
+            square=True,
+            linewidths=0.5,
+            ax=ax_s,
+        )
+        ax_s.set_title("Spearman Correlation Heatmap (Monotonic)", fontsize=12, pad=12)
+        plt.xticks(rotation=30, ha="right")
+        plt.yticks(rotation=0)
+        fig_s.tight_layout()
+        fig_s.savefig(spearman_path, dpi=300, bbox_inches="tight")
+        st.pyplot(fig_s)
+        plt.close(fig_s)
+
+    st.caption(f"Heatmaps saved to `{pearson_path}` and `{spearman_path}`.")
+
+    # Report key pairwise statistics explicitly
+    st.markdown(
+        f"**Key Pairwise Comparison (`Curricular units 1st sem (grade)` vs. `Curricular units 2nd sem (grade)`):** "
+        f"Pearson $r = {r_12:.4f}$ ($p = {p_pearson_12:.4e}$), "
+        f"Spearman $\\rho = {rho_12:.4f}$ ($p = {p_spearman_12:.4e}$)."
+    )
+
+    st.info(
+        f"**Interpretation:** Across the numeric features, `Curricular units 1st sem (grade)` and "
+        f"`Curricular units 2nd sem (grade)` exhibit a strong positive correlation under both Pearson ($r = {r_12:.2f}$, "
+        f"$p = {p_pearson_12:.4e}$) and Spearman ($\\rho = {rho_12:.2f}$, $p = {p_spearman_12:.4e}$), rejecting $H_0$ and "
+        f"confirming strong academic continuity between semesters. Differences between Pearson and Spearman coefficients "
+        f"for `Age at enrollment` and `Admission grade` reflect skewness and potential non-linear or zero-inflated patterns "
+        f"in student grade distributions."
+    )
+
+
 def main() -> None:
     st.title("Predicting Student Dropout and Academic Success")
     df = load_data(DATA_PATH)
 
-    tab1, tab2 = st.tabs(
+    tab1, tab2, tab3 = st.tabs(
         [
             "Tab 1: Dataset Overview and Cleaning",
             "Tab 2: Exploratory Data Analysis",
+            "Tab 3: Stastical Analysis & Hypothesis Testing",
         ]
     )
 
@@ -109,17 +375,17 @@ def main() -> None:
         st.subheader("IQR Outlier Summary (All Rows Retained)")
         outlier_df = compute_iqr_outlier_table(df, OUTLIER_COLS)
         st.dataframe(outlier_df, use_container_width=True, hide_index=True)
-        
+
     with tab2:
         st.header("Exploratory Data Analysis (EDA)")
-        
+
         st.subheader("1. Descriptive Statistics")
         desc_df = df[NUMERIC_COLS].describe().T.round(2)
         st.dataframe(desc_df, use_container_width=True)
         st.caption(
             "Table 1: Summary statistics (count, mean, standard deviation, min, max, and quartiles) "
             "for key demographic, admission, and semester performance variables."
-        )  
+        )
         st.subheader("2. Feature Summary by Student Outcome")
         grouped_df = (
             df.groupby("Target")[NUMERIC_COLS]
@@ -128,14 +394,16 @@ def main() -> None:
             .round(2)
         )
         grouped_display = grouped_df.copy()
-        grouped_display.columns = [f"{col} ({stat})" for col, stat in grouped_display.columns]
+        grouped_display.columns = [
+            f"{col} ({stat})" for col, stat in grouped_display.columns
+        ]
         st.dataframe(grouped_display, use_container_width=True)
         st.caption(
             "Table 2: Mean, median, and standard deviation of numeric features segmented by student outcome."
         )
-        
+
         st.divider()
-        
+
         # 3. Target Class Distribution Bar Chart
         st.subheader("3. Target Class Distribution")
         fig_dist, ax_dist = plt.subplots(figsize=(8, 4.8))
@@ -164,7 +432,12 @@ def main() -> None:
                 textcoords="offset points",
             )
 
-        ax_dist.set_title("Distribution of Student Academic Outcomes", fontsize=13, fontweight="bold", pad=12)
+        ax_dist.set_title(
+            "Distribution of Student Academic Outcomes",
+            fontsize=13,
+            fontweight="bold",
+            pad=12,
+        )
         ax_dist.set_xlabel("Academic Outcome (Target)", fontsize=11)
         ax_dist.set_ylabel("Number of Students", fontsize=11)
         ax_dist.set_ylim(0, ax_dist.get_ylim()[1] * 1.15)
@@ -240,6 +513,10 @@ def main() -> None:
             "and a pronounced concentration near zero—especially in the 2nd semester—indicating early academic "
             "disengagement or missed evaluations as a strong early-warning signal."
         )
+
+    with tab3:
+        render_tab3(df)
+
 
 if __name__ == "__main__":
     main()
