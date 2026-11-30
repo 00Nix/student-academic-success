@@ -704,39 +704,71 @@ def render_tab6(df: pd.DataFrame) -> None:
     decision_log_df = pd.DataFrame(
         [
             {
-                "Stage": "Tab 1 - Data Loading & Schema Audit",
+                "Stage": "Tab 1 - Data Cleaning",
+                "AI Recommendation": "Used 'Curricularunits 1st sem (evaluations)' in zero evaluation.", 
                 "Decision": "Modified",
                 "Justification": (
-                    "AI-suggested column mapping contained a column name typo; "
+                    "AI-suggested column mapping contained a column name typo' "
                     "corrected manually to match the exact dataset schema."
                 ),
             },
             {
                 "Stage": "Tab 2 - Exploratory Data Analysis (EDA)",
+                "AI Recommendation": "Suggested a Target countplot and side by side 1st & 2nd semester grade boxplots.",
                 "Decision": "Accepted",
                 "Justification": (
-                    "Accepted AI-recommended EDA chart layouts and distribution "
-                    "breakdowns by Target, as they accurately surfaced class patterns."
+                    "Clearly surfaced class imbalance and zero inflated grade distributions with visual distortion."
                 ),
             },
             {
-                "Stage": "Tab 3 - Statistical & Metric Documentation",
+                "Stage": "Tab 3 - Statistical Documentation",
+                "AI Recommendation": "Generated Kruskal Wallis and Chi Square labels with single backslash LaTeX.",
                 "Decision": "Modified",
                 "Justification": (
-                    "AI-generated Markdown formulas had broken LaTeX escape sequences; "
+                    "AI-generated Markdown formulas had broken LaTeX escape sequences "
                     "fixed escaping so equations render cleanly in Streamlit."
                 ),
             },
             {
-                "Stage": "Tab 4 - Predictive Modeling",
+                "Stage": "Tab 4 - Machine Learning Modeling",
+                "AI Recommendation": "Recommended class_weight='balanced' Random Forest evaluated with Macro F1.",
                 "Decision": "Accepted",
                 "Justification": (
-                    "Accepted AI recommendation to use a class-balanced Random Forest "
-                    "(class_weight='balanced') to mitigate Target class imbalance."
+                    "Directly addresses the Target class imbalance found in Tab 2 so " 
+                    " the smaller enrolled class is not ignored."
                 ),
             },
+            {
+                "Stage": "Tab 5 - Final Conclusions",
+                "AI Recommendation": "Generated a concise executive summary and two dataset limitation bullets.",
+                "Decision": "Modified",
+                "Justification": (
+                    "Accepted the streamlined takeaways and limitations (single Portuguese "
+                    "institution, Enrolled ambiguity), and adjusted Markdown indentation so "
+                    "the Financial Status sub-bullet nests cleanly under Hypothesis Testing."
+                ),
+            },
+            {
+                "Stage": "Tab 6 - AI Assistant & Log Viewer",
+                "AI Recommendation": "Built a live LangChain/Gemini UI, decision log table, and expandable JSON log viewer.",
+                "Decision": "Modified",
+                "Justification": (
+                    "Accepted the live assistant and safe JSON fallback logic, and expanded "
+                    "the decision log from 4 rows to cover all 6 tabs plus report generation."
+                ),
+            },
+            {
+                "Stage": "Final Report",
+                "AI Recommendation": "Generated an automated Markdown report script embedding all 6 figures and computed metrics.",
+                "Decision": "Modified",
+                "Justification": (
+                    "Added missing f-string prefixes on two Section 6 lines so {TUITION_COL} "
+                    "and {TARGET_COL} interpolate as real column names instead of literal text."
+                ),
+            },
+            
         ],
-        columns=["Stage", "Decision", "Justification"],
+        columns=["Stage", "AI Recommendation", "Decision", "Justification"],
     )
 
     st.dataframe(decision_log_df, use_container_width=True, hide_index=True)
