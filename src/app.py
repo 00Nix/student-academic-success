@@ -1,4 +1,5 @@
 from pathlib import Path
+from contextlib import nullcontext
 import pandas as pd
 import streamlit as st
 import seaborn as sns
@@ -823,7 +824,16 @@ def main() -> None:
     st.title("Predicting Student Dropout and Academic Success")
     df = load_data(DATA_PATH)
 
-    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
+    print_mode = st.sidebar.checkbox(
+        "Print / PDF Export Mode",
+        value=False,
+        help="Stacks all 6 tabs vertically on one page for PDF export.",    
+    )
+    
+    if print_mode:
+        tab1 = tab2 = tab3 = tab4 = tab5 = tab6 = nullcontext()
+    else:
+        tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
         [
             "Tab 1: Dataset Overview and Cleaning",
             "Tab 2: Exploratory Data Analysis",
@@ -1016,6 +1026,13 @@ def main() -> None:
     # TAB 6: ai assisted analysis and decision log
     with tab6:
         render_tab6(df)
+        
+    st.divider()
+    st.subheader("Github Code Repository")
+    st.markdown(
+        "**Repository URL:** "
+        "(https://github.com/00Nix/student-academic-success)"
+    )
 
 if __name__ == "__main__":
     main()
