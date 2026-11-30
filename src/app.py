@@ -421,13 +421,13 @@ def render_tab4(df: pd.DataFrame) -> None:
     st.subheader("1. Model Performance Comparison (Test Set)")
     st.dataframe(
         comparison_df.style.format("{:.4f}").highlight_max(
-            axis=0, color="#d4edda"
+            axis=0, color="#ef4115"
         ),
         use_container_width=True,
     )
     st.caption(
         "Table 1: Holdout test-set comparison between the baseline Decision Tree and "
-        "class-balanced Random Forest. Green cells indicate the highest score per metric."
+        "class-balanced Random Forest. Red cells indicate the highest score per metric."
     )
 
     f1_delta = rf_metrics["Macro F1"] - dt_metrics["Macro F1"]
@@ -436,7 +436,7 @@ def render_tab4(df: pd.DataFrame) -> None:
         f"**Interpretation:** The Random Forest improves test Accuracy by "
         f"**{acc_delta:+.2%}** (to **{rf_metrics['Accuracy']:.2%}**) and Macro F1 by "
         f"**{f1_delta:+.2%}** (to **{rf_metrics['Macro F1']:.2%}**) over the single "
-        "Decision Tree. Because Macro F1 weights `Dropout`, `Enrolled`, and `Graduate` "
+        "Decision Tree. Macro F1 weights `Dropout`, `Enrolled`, and `Graduate` "
         "equally regardless of class frequency, the ensemble's variance reduction and "
         "`class_weight='balanced'` setting provide stronger generalization across "
         "minority outcomes."
